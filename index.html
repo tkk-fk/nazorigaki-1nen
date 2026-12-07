@@ -127,6 +127,17 @@ footer a{color:inherit}
   .side{justify-content:flex-start}
   .chars button{aspect-ratio:auto;height:72px;font-size:36px}
 }
+@media (orientation:landscape) and (max-height:500px){
+  .app{grid-template-columns:minmax(0,1fr) 300px;gap:6px 16px;padding:6px 12px 2px}
+  .sheet{width:min(100%, calc(100dvh - 30px));border-width:3px}
+  .side{justify-content:flex-start;gap:8px;overflow-y:auto;overscroll-behavior:contain;padding-bottom:6px}
+  .rows button{font-size:13px}
+  .chars button{aspect-ratio:auto;height:44px;font-size:28px}
+  .tools button{min-height:48px;font-size:18px}
+  .settings{padding-top:8px;gap:6px}
+  .row span{font-size:12px}
+  footer{font-size:10px}
+}
 @media (prefers-reduced-motion: reduce){
   .marks g,.chars button.suggest,.rows button.suggest{animation:none}
   .done path{transition:none!important}
@@ -304,7 +315,7 @@ const Core = (() => {
 
 /* ===== アプリ ===== */
 const TOL = { easy: 9, normal: 6.5, strict: 4.5 };
-const LOOK = 8, END_SLACK = 3;
+const LOOK = 8, END_SLACK = 3, MIN_MOVE = 6;
 const NS = "http://www.w3.org/2000/svg";
 const $ = id => document.getElementById(id);
 const el = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
@@ -336,6 +347,7 @@ function buildCharButtons(row){
 
 function selectChar(c){
   stopAnim();
+  if (state.pointer){ state.pointer.line.remove(); state.pointer = null; }
   const row = rowOf(c);
   if (state.row !== row){ state.row = row; buildCharButtons(row); }
   state.ch = c;
@@ -411,6 +423,12 @@ function feed(x, y){
   if (hit < 0 || hit <= s.p) return;
   s.p = hit;
   if (s.p >= s.pts.length - 1 - END_SLACK){
+    const need = Math.min(MIN_MOVE, (s.pts.length - 1) * 0.4);
+    if (P.travel < need){
+      // まだほとんど指が動いていない：終点の手前で止めておく
+      const hold = Math.max(0, s.pts.length - 2 - END_SLACK);
+      s.p = hold; renderStroke(s); renderMarks(); return;
+    }
     s.p = s.pts.length - 1; s.done = true; P.stroke = "spent";
     renderStroke(s); renderMarks(); checkComplete();
     return;
@@ -442,7 +460,7 @@ function onDown(e){
   const [x, y] = toLocal(e);
   const line = el("polyline", { points: x.toFixed(2) + "," + y.toFixed(2) });
   $("gTrail").appendChild(line);
-  state.pointer = { id: e.pointerId, x, y, stroke: null, line, pts: [x.toFixed(2) + "," + y.toFixed(2)] };
+  state.pointer = { id: e.pointerId, x, y, stroke: null, travel: 0, line, pts: [x.toFixed(2) + "," + y.toFixed(2)] };
   feed(x, y);
 }
 function onMove(e){
@@ -451,7 +469,11 @@ function onMove(e){
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   (evs.length ? evs : [e]).forEach(ev => {
     const [x, y] = toLocal(ev);
-    Core.interp(P.x, P.y, x, y, 0.8).forEach(q => feed(q[0], q[1]));
+    let px = P.x, py = P.y;
+    Core.interp(P.x, P.y, x, y, 0.8).forEach(q => {
+      P.travel += Math.hypot(q[0] - px, q[1] - py); px = q[0]; py = q[1];
+      feed(q[0], q[1]);
+    });
     P.x = x; P.y = y;
     P.pts.push(x.toFixed(2) + "," + y.toFixed(2));
   });
